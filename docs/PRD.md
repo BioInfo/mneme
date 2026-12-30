@@ -1,5 +1,7 @@
 # Mneme - Product Requirements Document
 
+This is the plan from December 2025, before the first version. The [README](../README.md) describes what Mneme does now.
+
 ## Overview
 
 **Product:** Mneme
@@ -45,7 +47,7 @@ A semantic search system for Claude Code session history that enables quick, nat
 ### Secondary
 4. **As a user**, I want to see which sessions relate to a topic and optionally load more detail.
 
-5. **As a user**, I want the system to work across my Mac and DGX session files.
+5. **As a user**, I want the system to work across my Mac and server session files.
 
 ---
 
@@ -66,7 +68,7 @@ A semantic search system for Claude Code session history that enables quick, nat
 - Include: Session date, summary, matching content excerpts
 
 ### FR3: Mneme Skill
-- Skill file: `~/apps/claude-code/skills/mneme/skill.md`
+- Skill file: `~/apps/skills/mneme/skill.md`
 - Invoked when user asks about past work or context
 - Returns formatted results with session IDs for drill-down
 
@@ -77,7 +79,7 @@ A semantic search system for Claude Code session history that enables quick, nat
 
 ### FR5: Cross-Machine Support
 - Index Mac sessions: `~/.claude/projects/`
-- Index DGX sessions: `~/mounts/dgx/.claude/projects/`
+- Index server sessions: `~/mounts/server/.claude/projects/`
 - Unified search across both
 
 ---
@@ -91,11 +93,11 @@ A semantic search system for Claude Code session history that enables quick, nat
 
 ### NFR2: Storage
 - Vector database: LanceDB (consistent with Obsidian search)
-- Location: `~/apps/claude-code/mneme/data/`
+- Location: `~/apps/mneme/data/`
 - Separate from Obsidian vectors (different schema)
 
 ### NFR3: Memory Safety
-- Index on DGX if memory becomes an issue (like Obsidian indexer)
+- Index on the server if memory becomes an issue (like Obsidian indexer)
 - Initial implementation: Local Mac indexing (sessions are smaller than vault)
 
 ---
@@ -104,8 +106,8 @@ A semantic search system for Claude Code session history that enables quick, nat
 
 ```
 Session JSONL Files                    Session Vector DB
-~/.claude/projects/**/*.jsonl    →    ~/apps/claude-code/mneme/data/
-~/mounts/dgx/.claude/projects/         (LanceDB collection)
+~/.claude/projects/**/*.jsonl    →    ~/apps/mneme/data/
+~/mounts/server/.claude/projects/         (LanceDB collection)
 
                     ↓
             Mneme Skill
@@ -140,7 +142,7 @@ Session JSONL Files                    Session Vector DB
     "id": str,                    # Unique chunk ID
     "session_id": str,            # Session UUID
     "session_file": str,          # Path to JSONL file
-    "project_path": str,          # e.g., "-Users-bioinfo"
+    "project_path": str,          # e.g., "-Users-you"
     "timestamp": datetime,        # Message timestamp
     "chunk_type": str,            # "summary" | "user" | "assistant"
     "content": str,               # Text content
@@ -183,7 +185,7 @@ Session JSONL Files                    Session Vector DB
 ### Embedding Model
 - Model: `nomic-ai/nomic-embed-text-v1.5` (same as Obsidian)
 - Dimension: 768
-- Device: MPS (Metal) on Mac, CPU on DGX
+- Device: MPS (Metal) on Mac, CPU on the server
 
 ---
 
@@ -202,8 +204,8 @@ Session JSONL Files                    Session Vector DB
 
 ### Found 3 relevant sessions:
 
-**Dec 18, 2025** - Vector DB Migration to DGX
-> Migrated Obsidian vault indexing from Mac to DGX Spark...
+**Dec 18, 2025** - Vector DB Migration to the Server
+> Migrated Obsidian vault indexing from Mac to the server...
 Session: `e8a32440-2957-4000-b830-1a3c05ed6246`
 
 **Dec 15, 2025** - LanceDB Implementation
@@ -239,7 +241,7 @@ Session: `972e6060-ad16-451b-9364-64264dbd0c10`
 - [ ] LaunchAgent (optional)
 
 ### Phase 4: Cross-Machine
-- [ ] DGX session indexing
+- [ ] Server session indexing
 - [ ] Unified search across sources
 
 ---
@@ -259,7 +261,7 @@ Session: `972e6060-ad16-451b-9364-64264dbd0c10`
 |------|--------|------------|
 | Session files grow huge | Index slow | Incremental updates, skip unchanged |
 | Embeddings too generic | Poor recall | Test and tune chunk boundaries |
-| Memory issues on Mac | Crash | Move to DGX like Obsidian indexer |
+| Memory issues on Mac | Crash | Move to the server like Obsidian indexer |
 | Stale index | Missing recent work | On-demand "index now" command |
 
 ---

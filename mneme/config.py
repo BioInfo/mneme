@@ -28,7 +28,7 @@ def load_config(config_path: str | None = None) -> dict[str, Any]:
 
     # Per-process device overrides, so the API can run the reranker on CUDA and
     # the embedder on CPU while the hourly indexer, same config file, keeps CUDA
-    # for bulk embedding. Set in the mneme-api unit, nowhere else.
+    # for bulk embedding. Set these for the server process only.
     if os.environ.get("MNEME_EMBED_DEVICE"):
         config.setdefault("embeddings", {})["device"] = os.environ["MNEME_EMBED_DEVICE"]
     if os.environ.get("MNEME_RERANK_DEVICE"):

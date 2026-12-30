@@ -1,11 +1,10 @@
 """JSONL parser for Claude Code session files."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 import json
-import re
 
 
 @dataclass
@@ -21,7 +20,7 @@ class SessionChunk:
     message_id: str | None = None
     # Which machine the session came from. Set from the config source's `name`.
     # project_path alone cannot identify a host: it is decoded from the parent
-    # dir name, so /Users/bioinfo/foo on the mac and on the mini collide.
+    # dir name, so /Users/you/foo on two machines looks the same.
     host: str = ""
 
 
@@ -49,12 +48,12 @@ def extract_project_from_path(file_path: str) -> str:
 def parse_timestamp(ts: str | None) -> datetime:
     """Parse ISO 8601 timestamp."""
     if not ts:
-        return datetime.now()
+        return datetime.now(timezone.utc)
     try:
         # Handle ISO format: 2025-12-19T12:07:37.862Z
         return datetime.fromisoformat(ts.replace("Z", "+00:00"))
     except (ValueError, AttributeError):
-        return datetime.now()
+        return datetime.now(timezone.utc)
 
 
 def extract_user_content(content) -> str:
@@ -104,8 +103,11 @@ def parse_session_file(
         return
 
     project_path = extract_project_from_path(file_path)
+    # Summary records carry no timestamp. The file's own date is the closest
+    # thing; "now" would make every old summary look brand new to recency.
+    file_time = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
 
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line_num, line in enumerate(f, 1):
             line = line.strip()
             if not line:
@@ -114,6 +116,8 @@ def parse_session_file(
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:
+                continue
+            if not isinstance(record, dict):
                 continue
 
             record_type = record.get("type")
@@ -126,7 +130,7 @@ def parse_session_file(
                         session_id=record.get("leafUuid", ""),
                         session_file=file_path,
                         project_path=project_path,
-                        timestamp=datetime.now(),
+                        timestamp=file_time,
                         chunk_type="summary",
                         content=summary[:max_content_length],
                         host=host,
@@ -134,7 +138,7 @@ def parse_session_file(
 
             # User messages
             elif record_type == "user":
-                msg = record.get("message", {})
+                msg = record.get("message") or {}
                 content = extract_user_content(msg.get("content", ""))
 
                 if content and len(content) >= min_content_length:
@@ -151,7 +155,7 @@ def parse_session_file(
 
             # Assistant text responses
             elif record_type == "assistant":
-                msg = record.get("message", {})
+                msg = record.get("message") or {}
                 content_blocks = msg.get("content", [])
 
                 if not isinstance(content_blocks, list):

@@ -6,9 +6,8 @@ search mode (`vector`, `fts`, `hybrid`, `rerank`).
 
 ## Why
 
-Semantic search quality is easy to *feel* and hard to *prove*. Before changing
-the embedding model or adding a reranker, capture a baseline; after the change,
-re-run and compare. If the number didn't move, the change didn't help.
+Run it before and after you change the embedding model or the reranker. If the
+number didn't move, the change didn't help.
 
 ## The query set
 
@@ -19,9 +18,8 @@ session that *should* be retrieved:
 {"query": "what did we do with the vector db migration", "session_id": "abcd1234-..."}
 ```
 
-Your real query set lives at `eval/queries.jsonl` and is **gitignored** — it
-references your own session IDs and topics. Only the harness and a synthetic
-example ship in the repo.
+Your own query set lives at `eval/queries.jsonl` and is **gitignored**, because it
+names your sessions and topics. The repo has the harness and a made-up example.
 
 ## Workflow
 
@@ -29,7 +27,7 @@ example ship in the repo.
 # 1. Generate a template from your own most-recent sessions
 ./venv/bin/python eval/make_queryset.py --n 40
 
-# 2. Edit eval/queries.jsonl — replace each "TODO" with a query you'd really type
+# 2. Edit eval/queries.jsonl: replace each "TODO" with a query you'd type
 
 # 3. Capture a baseline before any change
 ./venv/bin/python eval/run_eval.py --save
@@ -54,17 +52,14 @@ best by MRR: rerank (0.864)
 ```
 
 See [`results.example.json`](results.example.json) for the full structure of a
-saved baseline (per-mode metrics plus the miss list, which is the most useful
-column when diagnosing what a candidate fails at).
+saved baseline. It has the metrics for each mode and the queries it missed.
 
-- **recall@k** — fraction of queries whose target session appears in the top *k*.
-- **MRR** — mean reciprocal rank; rewards putting the right session *higher*, not
-  just *somewhere* in the top *k*.
+- **recall@k**: the share of queries whose target session is in the top *k*.
+- **MRR**: mean reciprocal rank. It goes up when the right session is nearer the top.
 
 ## Notes
 
-- Build the query set from sessions you genuinely remember, so the "correct"
-  answer is unambiguous. 30-50 rows spanning different topics gives a stable
+- Build the query set from sessions you remember well, so you know the right answer. 30-50 rows spanning different topics gives a stable
   signal; fewer than ~20 is noisy.
 - A query set is a snapshot of your index. Regenerate it after a large reindex
   if old sessions age out of relevance.

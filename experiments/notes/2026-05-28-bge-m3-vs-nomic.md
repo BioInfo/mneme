@@ -1,8 +1,8 @@
-# bge-m3 vs nomic-embed-text-v1.5 — keep nomic
+# bge-m3 vs nomic-embed-text-v1.5: keep nomic
 
 **Date:** 2026-05-28
 **Corpus:** 9,145 session JSONL files / 125,062 chunks
-**Queryset:** `eval/queries.jsonl` (n=27, hand-curated — not tracked in repo; see `eval/queries.example.jsonl` for the format)
+**Queryset:** `eval/queries.jsonl` (n=27, hand-written, not tracked in the repo; see `eval/queries.example.jsonl` for the format)
 **Result file:** `eval/results/20260528T190351Z-bge-m3.json` (gitignored)
 **Baseline:** `eval/results/20260526T191407Z.json` (nomic, gitignored)
 
@@ -10,7 +10,7 @@
 
 Keep nomic-embed-text-v1.5. Do not swap to bge-m3.
 
-The reranker compresses most of the embedder gap, but at every other point in the search ladder bge-m3 loses, and at rerank it ties on recall and loses on MRR. There is no mode where bge-m3 wins by enough to justify the 4× model size, 1024-dim vs 768-dim storage, and the wall-clock cost of re-indexing.
+bge-m3 loses in every mode except rerank, where it ties on recall and loses on MRR. No mode justifies a model 4× the size, 1024-dim storage against 768-dim, and the time to re-index.
 
 ## Head-to-head
 
@@ -32,22 +32,22 @@ Deltas (candidate − baseline, negative = bge-m3 worse):
 
 ## Interpretation
 
-- **Vector-only is where embedder quality matters most**, and nomic is dramatically ahead (+0.151 MRR, +0.111 R@5). bge-m3's multilingual training mass appears not to help on this English-only technical corpus.
-- **FTS is keyword, not embedder.** The small fts delta reflects chunking/tokenization differences between the two indexing passes, not an embedder property. Both runs are within noise of each other on FTS — confirms the indexing pipeline itself is stable across embedders.
-- **At rerank, recall is saturated (0.926).** Both pipelines miss the same two queries. Same misses across two different embedders + the same reranker = queryset/chunking issue, not embedder issue.
-- The reranker (`BAAI/bge-reranker-v2-m3`) is doing the heavy lifting. A weaker embedder costs you at vector-only (where the reranker doesn't get invoked) but the rerank ceiling is the same.
+- **Vector-only is where embedder quality matters most**, and nomic is well ahead (+0.151 MRR, +0.111 R@5). bge-m3's multilingual training mass appears not to help on this English-only technical corpus.
+- **FTS is keyword, not embedder.** The small fts delta reflects chunking/tokenization differences between the two indexing passes, not an embedder property. Both runs are within noise of each other on FTS, so the indexing pipeline is stable across embedders.
+- **At rerank, recall is saturated (0.926).** Both pipelines miss the same two queries. Two embedders with the same misses point at the queryset or the chunking.
+- The reranker (`BAAI/bge-reranker-v2-m3`) does most of the work. A weaker embedder costs you at vector-only, where the reranker doesn't run, but the best rerank recall is the same.
 
 ## What this rules out
 
 - "Bigger embedder = better." Not on this corpus. bge-m3 has 568M params vs nomic's 137M, but the rerank ceiling is identical and the cheap modes are worse.
-- "Multilingual is free upside." It isn't here — multilingual training mass appears to dilute English technical recall.
+- "Multilingual is free upside." It isn't here. Multilingual training appears to dilute English technical recall.
 
 ## What this points at
 
 Both rerankers stably miss the same two queries. The next experiment to run is queryset-side, not embedder-side:
 
 - One query refers to recurring work whose actual session content fragments across many sessions under varying terminology. Chunk-level rerank can't recover a query that doesn't lexically anchor.
-- The other refers to a phrase that may not appear in transcripts at all — the work happened under different framing.
+- The other refers to a phrase that may not appear in transcripts at all, because the work happened under a different name.
 
 Action: audit `eval/queries.jsonl` for queries whose intended target doesn't lexically appear in any session transcript. Either rewrite the query to match observed phrasing or drop it as an unfindable query.
 
@@ -58,9 +58,9 @@ Other paths to consider (lower priority than the queryset audit):
 
 ## Run cost
 
-- **First attempt: 36 GB Apple Silicon machine.** Indexing completed in ~2h 36m on MPS. Eval phase blew past physical RAM (one Python process at ~47 GB resident), saturated the macOS memory compressor (100% segment limit, 39 swapfiles), and tripped a kernel watchdog panic. Lesson: full-corpus A/B eval over 125k chunks doesn't fit alongside a normal desktop workload on 36 GB.
+- **First attempt: 36 GB Apple Silicon machine.** Indexing completed in ~2h 36m on MPS. Eval phase blew past physical RAM (one Python process at ~47 GB resident), saturated the macOS memory compressor (100% segment limit, 39 swapfiles), and the machine panicked. A full A/B eval over 125k chunks doesn't fit next to a normal desktop workload on 36 GB.
 - **Second attempt: 119 GB unified-memory box, CPU only.** Same `embedder_ab.py` script with `--device cpu`. 10h 18m wall clock. Throughput recovered to 4–5 s/file after a competing 24 GB process was killed mid-run (memory-bandwidth contention, not OOM).
-- Operational rule: full-corpus embedder A/B over this size of session history runs on the bigger box, not the laptop.
+- Run an embedder A/B over a history this size on a machine with more memory than a laptop.
 
 ## Reproducing
 

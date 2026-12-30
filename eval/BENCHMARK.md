@@ -13,7 +13,7 @@ building a query set (`make_queryset.py`) and running `run_eval.py`.
 - **Embedder:** `nomic-ai/nomic-embed-text-v1.5` (768-dim), local on Apple MPS
 - **Reranker:** `BAAI/bge-reranker-v2-m3`, local
 - **k:** 10 (retrieval depth)
-- **Hardware:** Apple Silicon (M-series), fully local — no API, no remote index
+- **Hardware:** Apple Silicon (M-series), all local
 
 ## Results
 
@@ -27,23 +27,21 @@ building a query set (`make_queryset.py`) and running `run_eval.py`.
 ## Reading it
 
 - **hybrid** has the best first-stage recall (R@10 0.926) but ranks the target
-  worse than plain vector (R@1 0.704 vs 0.741) — it finds the right session but
-  buries it.
+  worse than plain vector (R@1 0.704 vs 0.741). It finds the right session and
+  lists it too low.
 - **rerank** runs a local cross-encoder over hybrid's candidates and reorders
-  them. It keeps the 0.926 recall ceiling and converts it into precision:
+  them. Recall stays at 0.926 and the order improves:
   **R@1 +0.111 and MRR +0.076 over hybrid**, the best of every mode. The right
   session is the top hit 81.5% of the time.
 - The reranker cannot beat the recall of its candidate pool. The 2 queries it
   misses are ones where the target session never enters the top candidates.
-  Initially this looked like an embedder ceiling; the bge-m3 A/B below shows
-  it isn't (a different embedder misses the same queries). The fix lies in
-  chunking / hierarchical retrieval, not embedder swaps.
+  A different embedder misses the same two (see the bge-m3 comparison below), so
+  the next thing to try is chunking or hierarchical retrieval.
 
 ## Takeaway
 
-For quality, `--mode rerank` wins and runs fully locally. The cost is a one-time
-~560MB model download and added per-query latency from the cross-encoder. For
-lowest latency with no extra model, `hybrid` is the best non-reranked mode.
+`--mode rerank` gives the best order. It costs a one-time 2.3 GB model download and
+a few seconds per query. Without the extra model, `hybrid` has the best recall.
 
 ## A/B: bge-m3 vs nomic-embed-text-v1.5
 
@@ -60,7 +58,6 @@ same corpus. Harness: `experiments/embedder_ab.py`. Full write-up:
 | **rerank** | 0.926 | 0.926 | 0.846 | **0.864** | −0.018 |
 
 **Verdict: keep nomic.** bge-m3 ties recall at rerank but loses MRR everywhere
-and is dramatically worse at vector-only. The reranker absorbs most of the
-embedder gap, so a more expensive embedder doesn't pay back at the top of
-the ladder. Both pipelines miss the same two queries — confirming the
-queries.jsonl / chunking lever, not the embedder lever.
+and is much worse at vector-only. The reranker makes up most of the gap between
+the embedders, so the bigger one isn't worth its cost. Both miss the same two
+queries, which points at the query set or the chunking.

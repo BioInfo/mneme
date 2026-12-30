@@ -2,11 +2,11 @@
 
 First-stage retrieval (vector / fts / hybrid) is recall-oriented: it casts a
 wide net cheaply. A cross-encoder then reads each (query, chunk) pair jointly
-and produces a sharper relevance score, reordering the candidates. This is the
-single biggest quality lever and runs entirely locally — no API, no DGX.
+and scores how relevant the chunk is, which reorders the candidates. It runs
+locally, with no API.
 
-Default model is BAAI/bge-reranker-v2-m3 (same family the vault search uses).
-It downloads (~560MB) on first use and caches. For a lighter footprint, set
+Default model is BAAI/bge-reranker-v2-m3. It downloads (~2.3 GB) on first use
+and caches. For a lighter footprint, set
 rerank.model to cross-encoder/ms-marco-MiniLM-L-6-v2 (~80MB, faster, weaker).
 """
 
@@ -49,7 +49,7 @@ class CrossEncoderReranker:
     def score(self, query: str, candidates: list[dict]) -> list[dict]:
         """Annotate every candidate with 'rerank_score'; no sort, no cut.
 
-        On CUDA this is ~2s for 50 candidates against ~25s on the DGX's CPU.
+        On CUDA this is ~2s for 50 candidates against ~25s on the same machine's CPU.
         A CUDA failure (init, OOM while another tenant holds the GPU) falls back
         to the CPU copy of the same weights, so a busy GPU costs latency, never
         an error. The fallback is printed so it is visible in the unit log.

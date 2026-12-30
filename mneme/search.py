@@ -28,16 +28,15 @@ class SearchResult:
     relevance: float | None = None  # raw cross-encoder score, before recency
 
 
-# Recency. A session index has no notion of "current": the 2026-05-09 decision to
-# host artifacts on the Pi outranked the 2026-10-04 session that replaced it,
-# because both are equally relevant to the words. Post-rerank:
+# Recency. A session index has no notion of "current": a decision from May can
+# outrank the October session that replaced it, because both are equally relevant
+# to the words. Post-rerank:
 #   recent  score = rerank + W * gauss(age)      (default; current-state calls)
 #   history score = rerank + H * (1 - gauss(age)) ("when did we first...")
 #   any     score = rerank                        (pure relevance)
 # gauss(age) = 0.5 ** ((age_days / SCALE) ** 2): 1.0 today, 0.5 at SCALE days.
 # The boost needs rerank >= FLOOR, so an irrelevant chunk cannot ride its date.
-# Tuned on ~/scripts/mneme-eval (17 current-state + 6 history queries,
-# 2026-10-09): recent R@1 0.41 -> 0.76, history hit@5 held at 1.00. Only the
+# Tuned on 17 current-state and 6 history queries: recent R@1 0.41 -> 0.76, history hit@5 held at 1.00. Only the
 # rerank mode carries a calibrated 0..1 score, so the other modes ignore it.
 RECENCY_MODES = ("recent", "history", "any")
 RECENCY_W = 0.3
@@ -45,7 +44,7 @@ RECENCY_SCALE_DAYS = 30.0
 RECENCY_FLOOR = 0.1
 # recency=recent adds a second hybrid leg over the last RECENT_WINDOW_DAYS: a generic query
 # otherwise fills all candidate slots with older sessions, and the recency boost never sees
-# the new one (measured 2026-10-09: "how do we generate images with gemini" -> 50 January hits).
+# the new one (one test query returned 50 hits, all of them nine months old).
 RECENT_WINDOW_DAYS = 30
 RECENT_CANDIDATES = 20
 
@@ -160,10 +159,10 @@ def _host_filter(host: str | None) -> str | None:
     """Build a WHERE clause restricting results to one machine.
 
     Pushed into the query, NOT applied afterwards. Post-filtering a top-K cannot
-    work for a minority host: the mini is ~3.6% of the corpus, so the top 80 chunks
-    for any query contain almost no mini rows and a post-filter returns nothing.
-    That reads as "you have no mini sessions about this" while 17,316 mini chunks
-    sit in the table, which is a silent wrong answer rather than a thin one.
+    work for a small host: if it holds ~3.6% of the corpus, the top 80 chunks for
+    any query contain almost none of its rows, and a post-filter returns nothing.
+    That reads as "no sessions about this" while 17,316 of its chunks sit in the
+    table.
 
     The host is whitelisted to a conservative charset rather than escaped, because
     this string is interpolated into SQL and the set of real hostnames is small and
@@ -194,7 +193,7 @@ def search_sessions(
         mode: Search mode - "vector" (semantic), "fts" (keyword/BM25),
             "hybrid" (both + RRF), or "rerank" (hybrid recall + local
             cross-encoder reranking)
-        host: Restrict to one machine (mac | dgx | pi | mini)
+        host: Restrict to one source, by its `name` in config.yaml
         recency: recent | history | any (rerank mode only; see RECENCY_W)
         now: reference time for session age (default: current UTC)
 
@@ -406,8 +405,8 @@ def format_sessions(sessions: List[SessionMatch], max_content: int = 300) -> str
         if project.startswith(home):
             project = "~" + project[len(home):]
 
-        # Host matters in a fleet index: the same project path exists on more
-        # than one machine, so "~/foo" alone does not say where this ran.
+        # The same project path can exist on more than one machine, so "~/foo"
+        # alone does not say where this ran.
         where = f"{session.host}:{project}" if session.host else project
         lines.append(f"### {i}. {date_str} - {where}")
         lines.append(f"Similarity: {session.best_similarity:.2f}")

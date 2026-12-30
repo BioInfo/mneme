@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""HTTP front end for mneme, the fleet-wide Claude Code session index.
+"""HTTP front end for Mneme, for searching one index from several machines.
 
-Runs on the DGX as `mneme-api.service` and is the only way the other machines
-reach the index: the mac, mini and Pi hold no engine and no database, they just
-POST here. Shaped after ~/workspace/infrastructure/search/search_server.py
-(dgx-search, port 6335), which is the same idea over Qdrant for the vault.
+Run it on the machine that holds the index. The others need no model and no
+database; they POST here. There is no login, and an answer can hold anything you
+ever said to Claude Code, so it listens on 127.0.0.1 unless you pass --host. Only
+bind an address on a private network you trust.
 
   POST /search   {query, limit, sessions, mode, host}
   GET  /health   503 unless the index can actually answer
@@ -39,7 +39,7 @@ class SearchRequest(BaseModel):
     sessions: int = Field(5, ge=1, le=50, description="sessions to return")
     mode: str = Field("rerank", description="vector | fts | hybrid | rerank")
     host: str | None = Field(
-        None, description="restrict to one machine: mac | dgx | pi | mini"
+        None, description="restrict to one source, by its name in config.yaml"
     )
     raw: bool = Field(False, description="flat chunk list instead of grouped")
     recency: str = Field(
@@ -63,9 +63,6 @@ def _index_state() -> dict:
         return {}
 
 
-EXPECTED_HOSTS = ("mac", "dgx", "pi", "mini")
-
-
 def _host_counts() -> dict[str, int]:
     """Rows per host, via count_rows(filter=...).
 
@@ -75,8 +72,8 @@ def _host_counts() -> dict[str, int]:
 
     Returns {} only when the host column genuinely does not exist, i.e. an index
     written before that column. Any other failure propagates: /health swallowing
-    a real error here would report "no hosts", which is indistinguishable from a
-    fleet index that has quietly lost three machines.
+    a real error here would report "no hosts", which looks the same as an index
+    that has lost its machines.
     """
     db = _get_db(
         _config["vectordb"]["path"], _config["embeddings"].get("dimension", 768)
@@ -84,8 +81,9 @@ def _host_counts() -> dict[str, int]:
     if "host" not in [f.name for f in db.table.schema]:
         return {}
     out: dict[str, int] = {}
-    for h in EXPECTED_HOSTS:
-        n = db.table.count_rows(filter=f"host = '{h}'")
+    for h in dict.fromkeys(s.get("name", "") for s in _config.get("sources", [])):
+        quoted = h.replace("'", "''")
+        n = db.table.count_rows(filter=f"host = '{quoted}'")
         if n:
             out[h] = int(n)
     return out
@@ -95,10 +93,8 @@ def _host_counts() -> dict[str, int]:
 async def health():
     """Fail when the index cannot answer.
 
-    dgx-search's /health returns {"status":"ok"} unconditionally, which cannot
-    distinguish a healthy service from one serving an empty table. Report ok
-    only when there are rows to search, so a monitor watching this endpoint is
-    watching something that can actually go red.
+    Report ok only when there are rows to search, so a monitor can tell a healthy
+    service from one serving an empty table.
     """
     try:
         stats = _get_db(
@@ -133,10 +129,8 @@ async def search(req: SearchRequest):
     t0 = time.perf_counter()
 
     # Host filtering happens in the query (search.py -> LanceDB .where()), never
-    # after retrieval. This used to over-fetch 4x and post-filter, which silently
-    # returned ZERO results for the mini: it is ~3.6% of the corpus, so the top-N
-    # chunks for any query hold almost no mini rows. "No results" from a table
-    # holding 17,316 mini chunks is a wrong answer, not a thin one.
+    # after retrieval: a small host has almost no rows in the top N for any query,
+    # so filtering afterwards returns nothing. See search._host_filter.
     try:
         if req.raw:
             results = search_sessions(
@@ -206,7 +200,10 @@ def main():
     global CONFIG_PATH
     ap = argparse.ArgumentParser(description="Mneme session search HTTP API.")
     ap.add_argument("--port", type=int, default=6336)
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument(
+        "--host", default="127.0.0.1",
+        help="Address to listen on (default 127.0.0.1). There is no login.",
+    )
     ap.add_argument("--config", default=None, help="Path to config.yaml")
     args = ap.parse_args()
 

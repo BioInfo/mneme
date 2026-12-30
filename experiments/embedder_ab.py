@@ -88,7 +88,7 @@ def main() -> None:
     ap.add_argument(
         "--mac-only", action="store_true",
         help="Drop optional sources (e.g. a remote mount) so the index is "
-             "exactly the local corpus — guarantees an apples-to-apples compare.",
+             "exactly the local corpus, the same one the baseline used.",
     )
     args = ap.parse_args()
 

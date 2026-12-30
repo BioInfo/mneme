@@ -1,12 +1,10 @@
 """LanceDB indexer for Mneme."""
 
-from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 import hashlib
 import json
-import os
 
 import lancedb
 import pyarrow as pa
@@ -20,8 +18,8 @@ from .parser import SessionChunk, discover_session_files, parse_session_file
 class SourceError(RuntimeError):
     """A required config source is missing or empty.
 
-    Raised so the indexer exits non-zero instead of quietly indexing a subset
-    of the fleet and reporting success.
+    Raised so the indexer exits non-zero instead of indexing some of the
+    sources and reporting success.
     """
 
 
@@ -75,12 +73,9 @@ class SessionVectorDB:
 
         An open LanceTable pins the dataset version it was opened at, so a
         long-lived reader never sees rows a *separate* writer process commits
-        afterwards. That is invisible rather than broken: the API keeps
-        answering, just from a frozen snapshot. mneme-api.service ran for three
-        days on 2026-07-25..28 serving 504,029 rows while the hourly indexer had
-        grown the table to 509,874, and /health looked fine the whole time
-        because its freshness fields are read from index_state.json on disk
-        while its row count came from the stale handle.
+        afterwards. Nothing errors: the API keeps answering from the old
+        snapshot, and /health looks fine because its freshness fields come from
+        index_state.json on disk.
 
         Cheap (a manifest read), so read paths call it per request. A one-shot
         CLI does not need it; a server does.
@@ -187,7 +182,8 @@ class SessionVectorDB:
         Args:
             session_file: Path to the session file
         """
-        self.table.delete(f"session_file = '{session_file}'")
+        quoted = session_file.replace("'", "''")
+        self.table.delete(f"session_file = '{quoted}'")
 
     def get_stats(self) -> dict[str, Any]:
         """Get database statistics."""
@@ -304,7 +300,7 @@ def generate_chunk_id(chunk: SessionChunk) -> str:
     """Generate a unique ID for a chunk."""
     # Use content hash + session + type for uniqueness
     content_hash = hashlib.md5(
-        f"{chunk.session_file}:{chunk.chunk_type}:{chunk.content[:100]}".encode()
+        f"{chunk.session_file}:{chunk.chunk_type}:{chunk.content}".encode()
     ).hexdigest()[:12]
     return f"{chunk.session_id[:8]}_{chunk.chunk_type}_{content_hash}"
 
@@ -345,7 +341,7 @@ def run_indexer(
 
     # (path, host) pairs. The host has to survive all the way to the parse call:
     # drop it here and every row lands with an empty host, which is the whole
-    # reason a fleet index can't tell one machine's sessions from another's.
+    # reason an index over several machines can't tell them apart.
     files_to_process: list[tuple[Path, str]] = []
     sources = config.get("sources", [])
 
@@ -353,10 +349,9 @@ def run_indexer(
         # Index specific path
         sources = [{"path": source_path, "name": "specified", "optional": False}]
 
-    # A missing REQUIRED source used to print "Warning:" and continue, exactly
-    # like an optional one. Nothing raised, exit stayed 0. That is how the mac
-    # indexed zero DGX sessions for months and never once said so. A required
-    # source that isn't there, or that yields nothing, is now a hard failure.
+    # A required source that isn't there, or that yields nothing, is a hard
+    # failure. A warning with exit 0 would leave a whole machine out of the
+    # index and nobody would notice.
     failures: list[str] = []
 
     for source in sources:
@@ -388,9 +383,9 @@ def run_indexer(
         for f in failures:
             print(f"ERROR: {f}")
         raise SourceError(
-            f"{len(failures)} required source(s) unusable; refusing to index a "
-            "partial fleet. Fix the source(s) above, or mark them optional if "
-            "their absence is genuinely acceptable."
+            f"{len(failures)} required source(s) missing or empty, so nothing was "
+            "indexed. Fix the source(s) above, or set optional: true on any you "
+            "can do without."
         )
 
     if not files_to_process:
@@ -402,6 +397,7 @@ def run_indexer(
         print("Clearing existing index for full reindex...")
         db.clear()
         state._state["indexed_files"] = {}
+        state.save()  # a run that dies early must not leave files marked as indexed
 
     print(f"Indexing {len(files_to_process)} files...")
 
@@ -414,6 +410,9 @@ def run_indexer(
         file_chunks = []
 
         try:
+            # Read the mtime before parsing: a live session that grows while it is
+            # being indexed then has a newer mtime and is picked up next run.
+            mtime = file_path.stat().st_mtime
             # Parse the file
             for chunk in parse_session_file(
                 file_str,
@@ -427,26 +426,18 @@ def run_indexer(
             print(f"Error parsing {file_path.name}: {e}")
             continue
 
-        if not file_chunks:
-            # Mark as indexed even if empty.
-            # stat() can raise here: parse_session_file guards `if not path.exists()`
-            # and returns nothing, so a file that vanished between the listing and
-            # its turn lands in exactly this branch and then gets stat'd unguarded.
-            # Sessions are live files on machines still being used, and a long index
-            # is a wide window, so this is normal, not exceptional. It killed a
-            # 52,611-file run at 40% (2026-07-17).
-            try:
-                state.set_file_indexed(file_str, file_path.stat().st_mtime, 0)
-            except OSError:
-                pass
-            continue
-
         # For incremental updates, delete existing chunks from this file first
         if not full:
             try:
                 db.delete_by_session_file(file_str)
-            except Exception:
-                pass  # Table might not exist yet or file not indexed before
+            except Exception as e:
+                # Adding the new chunks now would leave the old ones as duplicates.
+                print(f"Error replacing {file_path.name}, will retry next run: {e}")
+                continue
+
+        if not file_chunks:
+            state.set_file_indexed(file_str, mtime, 0)  # indexed, even if empty
+            continue
 
         chunks_batch.extend(file_chunks)
 
@@ -458,15 +449,7 @@ def run_indexer(
             # Save state after each batch to survive OOM/crashes
             state.save()
 
-        # Update state. Same guard as the empty-file branch above: the file can
-        # disappear between being parsed and being recorded. Skipping the state
-        # entry just means it is re-examined next run, which is correct and cheap;
-        # crashing the whole index because one live session rotated a transcript is
-        # not.
-        try:
-            state.set_file_indexed(file_str, file_path.stat().st_mtime, len(file_chunks))
-        except OSError:
-            pass
+        state.set_file_indexed(file_str, mtime, len(file_chunks))
 
     # Process remaining chunks
     if chunks_batch:
@@ -491,8 +474,8 @@ def run_indexer(
     print("Building FTS index...")
     db.create_fts_index()
 
-    # Every append writes a new table version and fragment, and nothing prunes them:
-    # by 2026-09-23 the DGX table was 149 GB across 513,045 versions for 2 GB of data.
+    # Every append writes a new table version and fragment, and nothing else prunes
+    # them: one table reached 149 GB across 513,045 versions for 2 GB of data.
     # run_indexer is the only writer, so pruning everything but the latest is safe.
     print("Compacting table (merge fragments, prune old versions)...")
     from datetime import timedelta

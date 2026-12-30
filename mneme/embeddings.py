@@ -50,14 +50,11 @@ class EmbeddingModel:
 
             # Load on CPU, then move. sentence-transformers otherwise picks CUDA inside
             # its own constructor, and an OOM there escapes the fallback below.
-            self._model = SentenceTransformer(
-                self.model_name, trust_remote_code=True, device="cpu"
-            )
+            self._model = SentenceTransformer(self.model_name, device="cpu")
             try:
                 self._model.to(self._device)
             except Exception as e:
-                # GB10 unified memory: co-tenant GPU jobs (vLLM, ollama) can
-                # squeeze the pool and make the device load fail with OOM.
+                # Other jobs on the GPU can leave too little memory to load.
                 # Fall back to CPU so indexing degrades instead of dying.
                 import torch
                 if self._device != "cpu" and (

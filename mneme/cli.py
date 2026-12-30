@@ -149,7 +149,10 @@ def cmd_stats(args):
     config = load_config(args.config)
     db_path = config["vectordb"]["path"]
 
-    db = SessionVectorDB(db_path)
+    # Opening a missing table creates it, so it needs the configured vector size.
+    db = SessionVectorDB(
+        db_path, dimension=config.get("embeddings", {}).get("dimension", 768)
+    )
     stats = db.get_stats()
 
     state_path = str(Path(db_path).parent / "index_state.json")

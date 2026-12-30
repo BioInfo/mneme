@@ -3,7 +3,7 @@
 ## Overview
 
 Claude Code stores session history in JSONL (JSON Lines) files at:
-- **Mac:** `~/.claude/projects/{project-path}/*.jsonl`
+- **macOS and Linux:** `~/.claude/projects/{project-path}/*.jsonl`
 - **Session files:** `{uuid}.jsonl` (main sessions)
 - **Agent files:** `agent-{short-id}.jsonl` (sub-agent sessions)
 
@@ -53,7 +53,7 @@ User input to Claude.
   "uuid": "fcc68f65-34a6-47a1-b7f5-93f05acb1091",
   "sessionId": "e44fe688-94cb-435f-9162-361a0097e089",
   "timestamp": "2025-12-19T12:07:37.862Z",
-  "cwd": "/Users/bioinfo",
+  "cwd": "/Users/you",
   "message": {
     "role": "user",
     "content": "did the reindexing and everything run well overnight?"
@@ -190,7 +190,7 @@ if record['type'] == 'assistant':
 
 ## Sample File Statistics
 
-Based on analysis of `~/.claude/projects/-Users-bioinfo/`:
+From one user's `~/.claude/projects/` in December 2025:
 
 | Metric | Value |
 |--------|-------|

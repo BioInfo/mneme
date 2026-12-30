@@ -1,5 +1,7 @@
 # Mneme - Technical Design Document
 
+This is the plan from December 2025, before the first version. The [README](../README.md) describes what Mneme does now.
+
 ## Overview
 
 This document details the technical implementation of the Mneme system for semantic search across Claude Code session history.
@@ -13,13 +15,13 @@ This document details the technical implementation of the Mneme system for seman
 │                        Session Sources                          │
 ├─────────────────────────────────────────────────────────────────┤
 │  ~/.claude/projects/**/*.jsonl      (Mac local sessions)        │
-│  ~/mounts/dgx/.claude/projects/     (DGX sessions via SSHFS)    │
+│  ~/mounts/server/.claude/projects/  (server sessions via SSHFS) │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                         Indexer                                  │
-│  ~/apps/claude-code/mneme/indexer.py                   │
+│  ~/apps/mneme/indexer.py                               │
 ├─────────────────────────────────────────────────────────────────┤
 │  1. Discover session files                                       │
 │  2. Parse JSONL, extract content                                 │
@@ -31,7 +33,7 @@ This document details the technical implementation of the Mneme system for seman
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                       Vector Database                            │
-│  ~/apps/claude-code/mneme/data/lance/                  │
+│  ~/apps/mneme/data/lance/                              │
 ├─────────────────────────────────────────────────────────────────┤
 │  Collection: session_chunks                                      │
 │  Schema: id, session_id, project, timestamp, type, content, vec │
@@ -40,7 +42,7 @@ This document details the technical implementation of the Mneme system for seman
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                       Search Module                              │
-│  ~/apps/claude-code/mneme/search.py                    │
+│  ~/apps/mneme/search.py                                │
 ├─────────────────────────────────────────────────────────────────┤
 │  1. Embed query                                                  │
 │  2. Vector similarity search                                     │
@@ -63,7 +65,7 @@ This document details the technical implementation of the Mneme system for seman
 ## Directory Structure
 
 ```
-~/apps/claude-code/mneme/
+~/apps/mneme/
 ├── PRD.md                    # Product requirements
 ├── TECHNICAL_DESIGN.md       # This document
 ├── JSONL_FORMAT.md          # Session file format reference
@@ -398,19 +400,19 @@ if __name__ == '__main__':
 sources:
   - path: "~/.claude/projects"
     name: "mac-local"
-  - path: "~/mounts/dgx/.claude/projects"
-    name: "dgx"
+  - path: "~/mounts/server/.claude/projects"
+    name: "server"
     optional: true  # Don't fail if not mounted
 
 # Vector database
 vectordb:
-  path: "~/apps/claude-code/mneme/data/lance"
+  path: "~/apps/mneme/data/lance"
 
 # Embedding model
 embeddings:
   model: "nomic-ai/nomic-embed-text-v1.5"
   dimension: 768
-  device: "mps"  # or "cpu" for DGX
+  device: "mps"  # or "cpu" for the server
 
 # Indexing settings
 indexing:
@@ -436,7 +438,7 @@ search:
   "last_full_index": "2025-12-19T10:00:00Z",
   "last_incremental": "2025-12-19T15:30:00Z",
   "indexed_files": {
-    "~/.claude/projects/-Users-bioinfo/abc123.jsonl": {
+    "~/.claude/projects/-Users-you/abc123.jsonl": {
       "mtime": 1734567890.123,
       "chunks": 45,
       "indexed_at": "2025-12-19T10:05:00Z"
@@ -454,7 +456,7 @@ search:
 
 ## Skill Integration
 
-**`~/apps/claude-code/skills/mneme/SKILL.md`:**
+**`~/apps/skills/mneme/SKILL.md`:**
 ```markdown
 ---
 name: recalling-session-history
@@ -477,7 +479,7 @@ Search semantic history across all Claude Code sessions to find relevant past wo
 1. Extract the user's search intent
 2. Run the search command:
    ```bash
-   cd ~/apps/claude-code/mneme && python -m mneme.cli search "user's query"
+   cd ~/apps/mneme && python -m mneme.cli search "user's query"
    ```
 3. Present the formatted results
 4. Offer to load full session context if needed

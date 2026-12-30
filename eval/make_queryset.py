@@ -65,7 +65,10 @@ def main() -> None:
             sys.exit("Aborted.")
 
     config = load_config(args.config)
-    db = SessionVectorDB(config["vectordb"]["path"])
+    db = SessionVectorDB(
+        config["vectordb"]["path"],
+        dimension=config.get("embeddings", {}).get("dimension", 768),
+    )
     sessions = collect_sessions(db, args.n)
     if not sessions:
         sys.exit("No sessions in the index. Run `index` first.")
